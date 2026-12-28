@@ -26,5 +26,5 @@ jobs:
         run: |
           apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
           test -n "$apk"
-          gh release upload coexistence-test-1 "$apk" --clobber
-          gh release edit coexistence-test-1 --draft=false
+          gh api --method POST 'https://uploads.github.com/repos/upwon/Hail-pro/releases/500508958/assets?name=Hail-Pro-test.apk' -H 'Content-Type: application/vnd.android.package-archive' --input "$apk" --silent
+          gh api --method PATCH repos/upwon/Hail-pro/releases/500508958 -F draft=false --silent
