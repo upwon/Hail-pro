@@ -1,0 +1,27 @@
+name: Build coexistence test APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build debug APK
+        run: ./gradlew assembleDebug
+      - name: Upload APK and publish test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          gh release upload coexistence-test-1 "$apk" --clobber
+          gh release edit coexistence-test-1 --draft=false
