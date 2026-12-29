@@ -1,0 +1,32 @@
+package com.aistra.hail.utils
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class MultiUserManagerTest {
+    @Test fun parsesOtherUsersWithoutAssumingCloneId() {
+        val users = MultiUserManager.parseUsers("""
+            Users:
+              UserInfo{0:Owner:4c13} running
+              UserInfo{999:MultiApp:30} running
+              UserInfo{12:Work profile:20} running
+              UserInfo{999:MultiApp:30} running
+        """.trimIndent(), 0)
+        assertEquals(listOf(MultiUserManager.User(999, "MultiApp"), MultiUserManager.User(12, "Work profile")), users)
+    }
+
+    @Test fun parsesOnlyWellFormedPackageNames() {
+        assertEquals(setOf("com.tencent.mm", "com.example.app_2"), MultiUserManager.parsePackages(
+            "package:com.tencent.mm\npackage:com.example.app_2\npackage:com.bad;rm -rf /\nError: denied\n"
+        ))
+    }
+
+    @Test fun commandsAlwaysTargetSelectedUserAndRejectUnsafeInput() {
+        assertEquals("pm disable-user --user 999 com.tencent.mm", MultiUserManager.changeCommand(999, 0, "com.tencent.mm", "com.upwon.hailpro", true))
+        assertEquals("pm enable --user 999 com.tencent.mm", MultiUserManager.changeCommand(999, 0, "com.tencent.mm", "com.upwon.hailpro", false))
+        assertThrows(IllegalArgumentException::class.java) { MultiUserManager.changeCommand(0, 0, "com.tencent.mm", "com.upwon.hailpro", true) }
+        assertThrows(IllegalArgumentException::class.java) { MultiUserManager.changeCommand(999, 0, "com.upwon.hailpro", "com.upwon.hailpro", true) }
+        assertThrows(IllegalArgumentException::class.java) { MultiUserManager.changeCommand(999, 0, "com.bad;rm", "com.upwon.hailpro", true) }
+    }
+}

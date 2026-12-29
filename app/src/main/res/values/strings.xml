@@ -158,4 +158,18 @@
     <string name="state_suspended">Suspended</string>
     <string name="state_uninstalled">Uninstalled</string>
     <string name="mode_jailbreak_disable">Jailbreak - Disable</string>
+    <string name="multiuser_title">Cloned apps / other users</string>
+    <string name="multiuser_permission">Start Shizuku and grant Hail Pro permission in the app settings first.</string>
+    <string name="multiuser_loading">Reading user and package state…</string>
+    <string name="multiuser_no_users">No other Android users were found. Enable an app clone in system settings and try again.</string>
+    <string name="multiuser_select_user">Select a user space</string>
+    <string name="multiuser_user_title">%1$s (user %2$d)</string>
+    <string name="multiuser_search">Search name or package</string>
+    <string name="multiuser_count">%1$d apps. Tap one to disable or enable it for this user.</string>
+    <string name="multiuser_enabled">Enabled</string>
+    <string name="multiuser_disabled">Disabled</string>
+    <string name="multiuser_disable">Disable app</string>
+    <string name="multiuser_enable">Enable app</string>
+    <string name="multiuser_confirm">%1$s\n%2$s\n\nOnly user %3$d will be targeted.</string>
+    <string name="multiuser_error">Operation failed: %1$s</string>
 </resources>
