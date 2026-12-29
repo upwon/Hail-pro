@@ -173,6 +173,7 @@ object HailData {
                     add(with(json.getJSONObject(i)) {
                         AppInfo(
                             packageName = getString(KEY_PACKAGE),
+                            cloneUserId = if (has("cloneUserId") && !isNull("cloneUserId")) getInt("cloneUserId") else null,
                             pinned = optBoolean(KEY_PINNED),
                             whitelisted = optBoolean(KEY_WHITELISTED),
                             tagIdList = optJSONArray(KEY_TAGS)?.let {
@@ -185,15 +186,17 @@ object HailData {
         }
     }
 
-    fun isChecked(packageName: String): Boolean = checkedList.any { it.packageName == packageName }
+    fun isChecked(packageName: String, cloneUserId: Int? = null): Boolean =
+        checkedList.any { it.packageName == packageName && it.cloneUserId == cloneUserId }
 
-    fun addCheckedApp(packageName: String, tagId: Int = 0, saveApps: Boolean = true) {
-        checkedList.add(AppInfo(packageName, tagIdList = mutableListOf(tagId)))
+    fun addCheckedApp(packageName: String, tagId: Int = 0, saveApps: Boolean = true, cloneUserId: Int? = null) {
+        if (isChecked(packageName, cloneUserId)) return
+        checkedList.add(AppInfo(packageName, tagIdList = mutableListOf(tagId), cloneUserId = cloneUserId))
         if (saveApps) saveApps()
     }
 
-    fun removeCheckedApp(packageName: String, saveApps: Boolean = true) {
-        checkedList.removeAll { it.packageName == packageName }
+    fun removeCheckedApp(packageName: String, saveApps: Boolean = true, cloneUserId: Int? = null) {
+        checkedList.removeAll { it.packageName == packageName && it.cloneUserId == cloneUserId }
         if (saveApps) saveApps()
     }
 
@@ -204,6 +207,7 @@ object HailData {
                 put(
                     JSONObject()
                         .put(KEY_PACKAGE, it.packageName)
+                        .put("cloneUserId", it.cloneUserId)
                         .put(KEY_PINNED, it.pinned)
                         .put(KEY_WHITELISTED, it.whitelisted)
                         .put(KEY_TAGS, JSONArray(it.tagIdList))

@@ -19,7 +19,7 @@ import kotlinx.coroutines.Job
 
 class PagerAdapter(
     private val selectedList: List<AppInfo>,
-    private val flags: MutableMap<String, Int> = mutableMapOf()
+    private val flags: MutableMap<AppInfo, Int> = mutableMapOf()
 ) : ListAdapter<AppInfo, PagerAdapter.ViewHolder>(HomeDiff(selectedList, flags)) {
     private var loadIconJob: Job? = null
     lateinit var onItemClickListener: OnItemClickListener
@@ -31,7 +31,7 @@ class PagerAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val info = currentList[position]
-        flags[info.packageName] = info.getFlag(selectedList)
+        flags[info] = info.getFlag(selectedList)
         holder.itemView.run {
             setOnClickListener { onItemClickListener.onItemClick(info) }
             setOnLongClickListener { onItemLongClickListener.onItemLongClick(info) }
@@ -77,12 +77,12 @@ class PagerAdapter(
     }
 
     private class HomeDiff(
-        private val selectedList: List<AppInfo>, private val flags: Map<String, Int>
+        private val selectedList: List<AppInfo>, private val flags: Map<AppInfo, Int>
     ) : DiffUtil.ItemCallback<AppInfo>() {
         override fun areItemsTheSame(oldItem: AppInfo, newItem: AppInfo): Boolean = oldItem == newItem
 
         override fun areContentsTheSame(oldItem: AppInfo, newItem: AppInfo): Boolean =
-            flags[oldItem.packageName] == newItem.getFlag(selectedList)
+            flags[oldItem] == newItem.getFlag(selectedList)
     }
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view)

@@ -21,7 +21,7 @@ android {
         applicationId = "com.upwon.hailpro"
         minSdk = 23
         targetSdk = 36
-        versionCode = 35
+        versionCode = 36
         versionName = "1.11.0"
     }
 
@@ -41,7 +41,7 @@ android {
                     keyAlias = props.getProperty("keyAlias")
                     keyPassword = props.getProperty("keyPassword")
                 }
-            } else signingConfigs.getByName("debug")
+            } else null
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             )

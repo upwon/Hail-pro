@@ -190,11 +190,12 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
     }
 
     override fun onItemCheckedChange(
-        buttonView: CompoundButton, isChecked: Boolean, packageName: String
+        buttonView: CompoundButton, isChecked: Boolean, row: AppsRow
     ) {
-        if (isChecked) HailData.addCheckedApp(packageName)
-        else HailData.removeCheckedApp(packageName)
-        buttonView.isChecked = HailData.isChecked(packageName)
+        val userId = row.cloneUser?.id
+        if (isChecked) HailData.addCheckedApp(row.packageName, cloneUserId = userId)
+        else HailData.removeCheckedApp(row.packageName, cloneUserId = userId)
+        buttonView.isChecked = HailData.isChecked(row.packageName, userId)
     }
 
     override fun onCreateMenu(menu: Menu, inflater: MenuInflater) {

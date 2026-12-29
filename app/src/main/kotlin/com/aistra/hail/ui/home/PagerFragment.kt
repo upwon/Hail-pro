@@ -39,6 +39,7 @@ import com.aistra.hail.app.HailData
 import com.aistra.hail.databinding.DialogInputBinding
 import com.aistra.hail.databinding.FragmentPagerBinding
 import com.aistra.hail.extensions.*
+import com.aistra.hail.ui.apps.MultiUserDialog
 import com.aistra.hail.ui.main.MainFragment
 import com.aistra.hail.ui.theme.AppTheme
 import com.aistra.hail.utils.*
@@ -103,7 +104,7 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
 
         binding.refresh.apply {
             setOnRefreshListener {
-                updateCurrentList()
+                refreshCloneStates()
                 binding.refresh.isRefreshing = false
             }
             applyDefaultInsetter { marginRelative(isRtl, start = !isLandscape, end = true) }
@@ -113,7 +114,7 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
 
     override fun onResume() {
         super.onResume()
-        updateCurrentList()
+        refreshCloneStates()
         updateBarTitle()
         activity.appbar.setLiftOnScrollTargetView(binding.recyclerView)
         tabs?.let { tabLayout ->
@@ -128,6 +129,30 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
         activity.fab.setOnLongClickListener {
             setListFrozen(true)
             true
+        }
+    }
+
+    private fun refreshCloneStates() {
+        updateCurrentList()
+        val clones = HailData.checkedList.filter { it.cloneUserId != null }
+        if (clones.isEmpty() || !MultiUserManager.hasPermission()) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val states = withContext(Dispatchers.IO) {
+                clones.mapNotNull { it.cloneUserId }.distinct().associateWith { userId ->
+                    runCatching { MultiUserManager.listApps(userId).associateBy { it.packageName } }
+                        .onFailure { HLog.e(it) }.getOrNull()
+                }
+            }
+            clones.forEach { info ->
+                val packages = states[info.cloneUserId] ?: return@forEach
+                val state = packages[info.packageName]
+                info.cloneState = when {
+                    state == null -> AppInfo.State.NOT_FOUND
+                    state.disabled -> AppInfo.State.FROZEN
+                    else -> AppInfo.State.UNFROZEN
+                }
+            }
+            updateCurrentList()
         }
     }
 
@@ -158,15 +183,38 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
             updateBarTitle()
             return
         }
+        val cloneUserId = info.cloneUserId
+        if (cloneUserId != null) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val status = withContext(Dispatchers.IO) {
+                    runCatching { MultiUserManager.listApps(cloneUserId).firstOrNull { it.packageName == info.packageName } }
+                }
+                status.onSuccess { entry ->
+                    if (entry == null) HUI.showToast(R.string.app_not_installed)
+                    else MultiUserDialog(this@PagerFragment).confirmChange(
+                        cloneUserId, info.packageName, info.name.toString(), entry.disabled,
+                        savedClone = true, refresh = ::refreshCloneStates
+                    )
+                }.onFailure { HUI.showToast(R.string.operation_failed, info.name) }
+            }
+            return
+        }
         if (info.applicationInfo == null) {
             Snackbar.make(activity.fab, R.string.app_not_installed, Snackbar.LENGTH_LONG)
-                .setAction(R.string.action_remove_home) { removeCheckedApp(info.packageName) }.show()
+                .setAction(R.string.action_remove_home) { removeCheckedApp(info) }.show()
             return
         }
         launchApp(info.packageName)
     }
 
     override fun onItemLongClick(info: AppInfo): Boolean {
+        if (info.cloneUserId != null && info !in selectedList) {
+            MaterialAlertDialogBuilder(activity).setTitle(info.name)
+                .setItems(intArrayOf(R.string.action_tag_set, R.string.action_remove_home).map { getString(it) }.toTypedArray()) { _, which ->
+                    if (which == 0) tagDialog(info) else removeCheckedApp(info)
+                }.setNegativeButton(android.R.string.cancel, null).show()
+            return true
+        }
         if (info.applicationInfo == null && (!multiselect || info !in selectedList)) {
             exportToClipboard(listOf(info))
             return true
@@ -242,10 +290,10 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
                 )
 
                 7 -> exportToClipboard(listOf(info))
-                8 -> removeCheckedApp(pkg)
+                8 -> removeCheckedApp(info)
                 9 -> {
                     setListFrozen(false, listOf(info), false)
-                    if (!AppManager.isAppFrozen(pkg)) removeCheckedApp(pkg)
+                    if (!AppManager.isAppFrozen(pkg)) removeCheckedApp(info)
                 }
             }
         }.setNeutralButton(R.string.action_details) { _, _ ->
@@ -270,7 +318,7 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
                 if (checked) info.tagIdList.add(HailData.tags[index].second)
             }
             if (info.tagIdList.isEmpty()) {
-                removeCheckedApp(info.packageName, false)
+                removeCheckedApp(info, false)
             }
             HailData.saveApps()
             updateCurrentList()
@@ -320,18 +368,18 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
                 }
 
                 4 -> {
-                    selectedList.forEach { removeCheckedApp(it.packageName, false) }
+                    selectedList.forEach { removeCheckedApp(it, false) }
                     HailData.saveApps()
                     deselect()
                 }
 
                 5 -> {
-                    setListFrozen(false, selectedList, false)
-                    selectedList.forEach {
-                        if (!AppManager.isAppFrozen(it.packageName)) removeCheckedApp(it.packageName, false)
+                    val targets = selectedList.toList()
+                    setListFrozen(false, targets, false) {
+                        targets.forEach { if (it.state == AppInfo.State.UNFROZEN) removeCheckedApp(it, false) }
+                        HailData.saveApps()
+                        deselect()
                     }
-                    HailData.saveApps()
-                    deselect()
                 }
             }
         }.setNegativeButton(R.string.action_deselect) { _, _ ->
@@ -370,7 +418,7 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
                         ToggleableState.Indeterminate -> {}
                     }
                 }
-                if (it.tagIdList.isEmpty()) removeCheckedApp(it.packageName, false)
+                if (it.tagIdList.isEmpty()) removeCheckedApp(it, false)
             }
             HailData.saveApps()
             deselect()
@@ -423,13 +471,15 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
     }
 
     private fun setListFrozen(
-        frozen: Boolean, list: List<AppInfo> = HailData.checkedList, updateList: Boolean = true
+        frozen: Boolean, list: List<AppInfo> = HailData.checkedList, updateList: Boolean = true,
+        onComplete: (() -> Unit)? = null
     ) {
-        if (HailData.workingMode == HailData.MODE_DEFAULT) {
+        val hasMainApps = list.any { it.cloneUserId == null }
+        if (hasMainApps && HailData.workingMode == HailData.MODE_DEFAULT) {
             MaterialAlertDialogBuilder(activity).setMessage(R.string.msg_guide)
                 .setPositiveButton(android.R.string.ok, null).show()
             return
-        } else if (HailData.workingMode == HailData.MODE_SHIZUKU_HIDE) {
+        } else if (hasMainApps && HailData.workingMode == HailData.MODE_SHIZUKU_HIDE) {
             runCatching { HShizuku.isRoot }.onSuccess {
                 if (!it) {
                     MaterialAlertDialogBuilder(activity).setMessage(R.string.shizuku_hide_adb)
@@ -438,15 +488,32 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
                 }
             }
         }
-        val filtered = list.filter { AppManager.isAppFrozen(it.packageName) != frozen }
-        when (val result = AppManager.setListFrozen(frozen, *filtered.toTypedArray())) {
-            null -> HUI.showToast(R.string.permission_denied)
-            else -> {
-                if (updateList) updateCurrentList()
-                HUI.showToast(
-                    if (frozen) R.string.msg_freeze else R.string.msg_unfreeze, result
-                )
+        val targets = list.toList()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val filtered = targets.filter { it.cloneUserId != null || AppManager.isAppFrozen(it.packageName) != frozen }
+                val outcome = AppManager.setListFrozen(frozen, *filtered.toTypedArray())
+                val cloneStates = targets.filter { it.cloneUserId != null }.groupBy { it.cloneUserId!! }
+                    .flatMap { (userId, entries) ->
+                        val packages = runCatching { MultiUserManager.listApps(userId).associateBy { it.packageName } }
+                            .getOrNull()
+                        entries.map { info ->
+                            val state = packages?.get(info.packageName)
+                            info to when {
+                                state == null -> AppInfo.State.NOT_FOUND
+                                state.disabled -> AppInfo.State.FROZEN
+                                else -> AppInfo.State.UNFROZEN
+                            }
+                        }
+                    }
+                outcome to cloneStates
             }
+            result.second.forEach { (info, state) -> info.cloneState = state }
+            val summary = result.first
+            if (summary == null) HUI.showToast(R.string.permission_denied)
+            else HUI.showToast(if (frozen) R.string.msg_freeze else R.string.msg_unfreeze, summary)
+            if (updateList) updateCurrentList()
+            onComplete?.invoke()
         }
     }
 
@@ -489,7 +556,7 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
                     val tagIdToRemove = HailData.tags[position].second
                     pagerAdapter.currentList.forEach {
                         if (it.tagIdList.remove(tagIdToRemove) && it.tagIdList.isEmpty()) {
-                            removeCheckedApp(it.packageName, false)
+                            removeCheckedApp(it, false)
                         }
                     }
                     HailData.tags.removeAt(position)
@@ -501,7 +568,8 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    private fun exportToClipboard(list: List<AppInfo>) {
+    private fun exportToClipboard(apps: List<AppInfo>) {
+        val list = apps.filter { it.cloneUserId == null }
         if (list.isEmpty()) return
         HUI.copyText(if (list.size > 1) JSONArray().run {
             list.forEach { put(it.packageName) }
@@ -541,8 +609,8 @@ class PagerFragment : MainFragment(), PagerAdapter.OnItemClickListener, PagerAda
             .onEach { HailData.addCheckedApp(it, tag?.second ?: 0, false) }.size
     }
 
-    private fun removeCheckedApp(packageName: String, saveApps: Boolean = true) {
-        HailData.removeCheckedApp(packageName, saveApps)
+    private fun removeCheckedApp(info: AppInfo, saveApps: Boolean = true) {
+        HailData.removeCheckedApp(info.packageName, saveApps, info.cloneUserId)
         if (saveApps) updateCurrentList()
     }
 

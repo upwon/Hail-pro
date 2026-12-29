@@ -1,4 +1,4 @@
-name: Build Shizuku multi-user test APK
+name: Build signed Hail Pro release
 
 on:
   push:
@@ -17,19 +17,41 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Test and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug
-      - name: Publish pre-release
+      - name: Test and build release APK
+        run: ./gradlew testDebugUnitTest assembleRelease
+      - name: Sign and verify release APK
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KEYSTORE_ALIAS_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
+        run: |
+          for key in KEYSTORE KEYSTORE_PASSWORD KEYSTORE_ALIAS KEYSTORE_ALIAS_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing required GitHub Actions secret: $key"
+              exit 1
+            fi
+          done
+          umask 077
+          keystore=$(mktemp)
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$keystore"
+          apk=$(find app/build/outputs/apk/release -name '*.apk' -print -quit)
+          test -n "$apk"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -x "$apksigner"
+          "$apksigner" sign --ks "$keystore" --ks-key-alias "$KEYSTORE_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_ALIAS_PASSWORD \
+            --out Hail-Pro-release.apk "$apk"
+          actual=$("$apksigner" verify --print-certs Hail-Pro-release.apk |
+            awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print tolower($2)}')
+          test "$actual" = '35b8380d38a8f0a51f4b4821845c593fbe29615cb53afa1675735312db254591' ||
+            { echo '::error::Release certificate does not match tingshu-compose'; exit 1; }
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
-          test -n "$apk"
-          release_id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
-            -f tag_name=multiuser-test-3 -f target_commitish="$GITHUB_SHA" \
-            -f name='Hail Pro 分身管理测试版' -f body="$(cat .github/multiuser-release-notes.md)" \
-            -F draft=true -F prerelease=true --jq '.id')
-          gh api --method POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=Hail-Pro-multiuser-test.apk" \
-            -H 'Content-Type: application/vnd.android.package-archive' --input "$apk" --silent
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-            -f tag_name=multiuser-test-3 -f target_commitish="$GITHUB_SHA" -F draft=false --silent
+          tag="multiuser-release-${GITHUB_SHA:0:7}"
+          gh release create "$tag" Hail-Pro-release.apk \
+            --target "$GITHUB_SHA" --title 'Hail Pro 分身管理 Release' \
+            --notes-file .github/multiuser-release-notes.md --prerelease

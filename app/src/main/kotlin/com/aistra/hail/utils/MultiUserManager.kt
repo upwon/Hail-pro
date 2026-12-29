@@ -111,6 +111,11 @@ object MultiUserManager {
         return installed.filterNot { it == BuildConfig.APPLICATION_ID }.map { PackageState(it, it in disabled) }
     }
 
+    fun setSavedCloneDisabled(userId: Int, packageName: String, disabled: Boolean) {
+        check(listUsers().any { it.id == userId && it.isAppCloneSpace }) { "Clone user $userId is unavailable" }
+        setDisabled(userId, packageName, disabled)
+    }
+
     fun setDisabled(userId: Int, packageName: String, disabled: Boolean) {
         val command = changeCommand(userId, HPackages.myUserId, packageName, BuildConfig.APPLICATION_ID, disabled)
         val before = listApps(userId).firstOrNull { it.packageName == packageName }

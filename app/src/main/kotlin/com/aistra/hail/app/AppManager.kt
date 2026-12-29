@@ -41,17 +41,24 @@ object AppManager {
             else -> {
                 excludeMe.forEach {
                     when {
-                        setAppFrozen(it.packageName, frozen) -> {
+                        setAppFrozen(it, frozen) -> {
                             i++
                             name = it.name.toString()
                         }
 
-                        it.applicationInfo != null -> denied = true
+                        it.cloneUserId != null || it.applicationInfo != null -> denied = true
                     }
                 }
             }
         }
         return if (denied && i == 0) null else if (i == 1) name else i.toString()
+    }
+
+    fun setAppFrozen(info: AppInfo, frozen: Boolean): Boolean {
+        val userId = info.cloneUserId ?: return setAppFrozen(info.packageName, frozen)
+        return runCatching {
+            MultiUserManager.setSavedCloneDisabled(userId, info.packageName, frozen)
+        }.onFailure { HLog.e(it) }.isSuccess
     }
 
     fun setAppFrozen(packageName: String, frozen: Boolean): Boolean =

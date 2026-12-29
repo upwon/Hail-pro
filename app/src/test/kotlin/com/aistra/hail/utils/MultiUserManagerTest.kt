@@ -1,10 +1,22 @@
 package com.aistra.hail.utils
 
+import com.aistra.hail.app.AppInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MultiUserManagerTest {
+    @Test fun homeSelectionsKeepTheSamePackageInSeparateSpaces() {
+        val main = AppInfo("com.larus.nova")
+        val clone = AppInfo("com.larus.nova", cloneUserId = 999)
+        val another = AppInfo("com.larus.nova", cloneUserId = 998)
+        val selections = mutableSetOf(main, clone, another)
+
+        selections.remove(AppInfo("com.larus.nova", cloneUserId = 999))
+
+        assertEquals(setOf(main, another), selections)
+    }
+
     @Test fun includesColorOsAppClonesButKeepsSystemCloneSeparate() {
         val output = "UserInfo{0:Owner:4c13}\nUserInfo{13:system_clone:30}\n" +
             (996..999).joinToString("\n") { "UserInfo{$it:MultiApp:30}" }

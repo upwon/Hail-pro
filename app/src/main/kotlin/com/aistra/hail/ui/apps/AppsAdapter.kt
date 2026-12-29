@@ -4,7 +4,6 @@ import android.content.pm.ApplicationInfo
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.CompoundButton
-import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -65,7 +64,7 @@ class AppsAdapter : ListAdapter<AppsRow, AppsAdapter.ViewHolder>(DIFF) {
                 isLongClickable = true
             }
             binding.appStar.setOnCheckedChangeListener { button, isChecked ->
-                if (!updating && row.cloneUser == null) onItemCheckedChangeListener.onItemCheckedChange(button, isChecked, pkg)
+                if (!updating) onItemCheckedChangeListener.onItemCheckedChange(button, isChecked, row)
             }
         }
 
@@ -106,8 +105,7 @@ class AppsAdapter : ListAdapter<AppsRow, AppsAdapter.ViewHolder>(DIFF) {
                     context.getString(R.string.clone_app_description, clone.id, pkg)
                 isEnabled = !HailData.grayscaleIcon || !frozen
             }
-            binding.appStar.isVisible = clone == null
-            binding.appStar.isChecked = clone == null && HailData.isChecked(pkg)
+            binding.appStar.isChecked = HailData.isChecked(pkg, clone?.id)
             updating = false
         }
     }
@@ -117,6 +115,6 @@ class AppsAdapter : ListAdapter<AppsRow, AppsAdapter.ViewHolder>(DIFF) {
     }
 
     interface OnItemCheckedChangeListener {
-        fun onItemCheckedChange(buttonView: CompoundButton, isChecked: Boolean, packageName: String)
+        fun onItemCheckedChange(buttonView: CompoundButton, isChecked: Boolean, row: AppsRow)
     }
 }

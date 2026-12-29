@@ -123,7 +123,10 @@ class MultiUserDialog(private val fragment: Fragment) {
         reload()
     }
 
-    fun confirmChange(userId: Int, packageName: String, name: String, disabled: Boolean, refresh: () -> Unit) {
+    fun confirmChange(
+        userId: Int, packageName: String, name: String, disabled: Boolean,
+        savedClone: Boolean = false, refresh: () -> Unit
+    ) {
         val context = fragment.requireContext()
         val action = if (disabled) R.string.multiuser_enable else R.string.multiuser_disable
         MaterialAlertDialogBuilder(context).setTitle(action)
@@ -134,7 +137,10 @@ class MultiUserDialog(private val fragment: Fragment) {
                 fragment.viewLifecycleOwner.lifecycleScope.launch {
                     try {
                         val result = withContext(Dispatchers.IO) {
-                            runCatching { MultiUserManager.setDisabled(userId, packageName, !disabled) }
+                            runCatching {
+                                if (savedClone) MultiUserManager.setSavedCloneDisabled(userId, packageName, !disabled)
+                                else MultiUserManager.setDisabled(userId, packageName, !disabled)
+                            }
                         }
                         progress.dismiss()
                         result.onFailure { error(it) }
