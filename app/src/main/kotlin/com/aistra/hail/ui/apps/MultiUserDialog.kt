@@ -13,6 +13,7 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.aistra.hail.BuildConfig
 import com.aistra.hail.R
+import com.aistra.hail.utils.HLog
 import com.aistra.hail.utils.HPackages
 import com.aistra.hail.utils.MultiUserManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -106,7 +107,7 @@ class MultiUserDialog(private val fragment: Fragment) {
                 status.tag = null
                 list.isEnabled = true
                 result.onSuccess { rows = it; filter() }.onFailure {
-                    status.text = context.getString(R.string.multiuser_error, it.message ?: "Unknown")
+                    status.text = context.getString(R.string.multiuser_error, describeFailure(it))
                 }
             }
         }
@@ -132,7 +133,7 @@ class MultiUserDialog(private val fragment: Fragment) {
                         if (!fragment.isAdded || !dialog.isShowing) return@launch
                         result.onSuccess { reload() }.onFailure {
                             status.tag = null
-                            status.text = context.getString(R.string.multiuser_error, it.message ?: "Unknown")
+                            status.text = context.getString(R.string.multiuser_error, describeFailure(it))
                             list.isEnabled = true
                         }
                     }
@@ -142,10 +143,17 @@ class MultiUserDialog(private val fragment: Fragment) {
         reload()
     }
 
+    private fun describeFailure(failure: Throwable): String {
+        HLog.e(failure)
+        return generateSequence(failure) { it.cause }.take(5).joinToString("\n") { cause ->
+            listOfNotNull(cause.javaClass.simpleName, cause.message?.take(300)).joinToString(": ")
+        }
+    }
+
     private fun error(exception: Throwable) {
         if (!fragment.isAdded) return
         MaterialAlertDialogBuilder(fragment.requireContext())
-            .setMessage(fragment.getString(R.string.multiuser_error, exception.message ?: "Unknown"))
+            .setMessage(fragment.getString(R.string.multiuser_error, describeFailure(exception)))
             .setPositiveButton(android.R.string.ok, null).show()
     }
 }

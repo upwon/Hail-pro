@@ -23,8 +23,8 @@ class MultiUserManagerTest {
     }
 
     @Test fun commandsAlwaysTargetSelectedUserAndRejectUnsafeInput() {
-        assertEquals("pm disable-user --user 999 com.tencent.mm", MultiUserManager.changeCommand(999, 0, "com.tencent.mm", "com.upwon.hailpro", true))
-        assertEquals("pm enable --user 999 com.tencent.mm", MultiUserManager.changeCommand(999, 0, "com.tencent.mm", "com.upwon.hailpro", false))
+        assertEquals(listOf("disable-user", "--user", "999", "com.tencent.mm"), MultiUserManager.changeCommand(999, 0, "com.tencent.mm", "com.upwon.hailpro", true))
+        assertEquals(listOf("enable", "--user", "999", "com.tencent.mm"), MultiUserManager.changeCommand(999, 0, "com.tencent.mm", "com.upwon.hailpro", false))
         assertThrows(IllegalArgumentException::class.java) { MultiUserManager.changeCommand(0, 0, "com.tencent.mm", "com.upwon.hailpro", true) }
         assertThrows(IllegalArgumentException::class.java) { MultiUserManager.changeCommand(999, 0, "com.upwon.hailpro", "com.upwon.hailpro", true) }
         assertThrows(IllegalArgumentException::class.java) { MultiUserManager.changeCommand(999, 0, "com.bad;rm", "com.upwon.hailpro", true) }
