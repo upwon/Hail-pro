@@ -41,11 +41,6 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
     private val binding get() = _binding!!
     private lateinit var appsAdapter: AppsAdapter
 
-    // Prevent the same data from being filtered twice in `onCreateView`
-    private var lastAppsHash: Int = 0
-    private lateinit var lastQuery: String
-    private val isAppsChanged get() = model.apps.value.hashCode() != lastAppsHash
-    private val isQueryChanged get() = model.query.value != lastQuery
     private var contextMenuInfo: ContextMenu.ContextMenuInfo? = null
 
 
@@ -102,20 +97,8 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
         model.isRefreshing.observe(viewLifecycleOwner) {
             binding.refresh.isRefreshing = it
         }
-        model.apps.apply {
-            lastAppsHash = value.hashCode()
-            observe(viewLifecycleOwner) {
-                if (isAppsChanged) updateDisplayAppList()
-                lastAppsHash = it.hashCode()
-            }
-        }
-        model.query.apply {
-            lastQuery = value ?: ""
-            observe(viewLifecycleOwner) {
-                if (isQueryChanged) updateDisplayAppList()
-                lastQuery = it
-            }
-        }
+        model.apps.observe(viewLifecycleOwner) { updateDisplayAppList() }
+        model.query.observe(viewLifecycleOwner) { updateDisplayAppList() }
         model.displayApps.observe(viewLifecycleOwner) {
             appsAdapter.submitList(it)
         }
@@ -123,8 +106,16 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
         return binding.root
     }
 
-    override fun onItemClick(buttonView: CompoundButton) {
-//        buttonView.toggle()
+    override fun onResume() {
+        super.onResume()
+        updateAppList()
+    }
+
+    override fun onItemClick(row: AppsRow) {
+        val user = row.cloneUser ?: return
+        MultiUserDialog(this).confirmChange(user.id, row.packageName, row.name, row.cloneDisabled) {
+            updateAppList()
+        }
     }
 
     override fun onCreateContextMenu(
@@ -132,7 +123,8 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
     ) {
         contextMenuInfo = menuInfo
         val viewHolder = ((menuInfo as HRecyclerView.RecyclerViewContextMenuInfo).viewHolder as AppsAdapter.ViewHolder)
-        menu.setHeaderTitle(viewHolder.info.loadLabel(activity.packageManager))
+        if (viewHolder.row.cloneUser != null) return
+        menu.setHeaderTitle(viewHolder.row.name)
         activity.menuInflater.inflate(R.menu.menu_apps_action, menu)
         super.onCreateContextMenu(menu, v, menuInfo)
     }
@@ -140,7 +132,9 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
     override fun onContextItemSelected(item: MenuItem): Boolean {
         val viewHolder =
             ((contextMenuInfo as HRecyclerView.RecyclerViewContextMenuInfo).viewHolder as AppsAdapter.ViewHolder)
-        val info = viewHolder.info
+        val row = viewHolder.row
+        if (row.cloneUser != null) return false
+        val info = row.info ?: return false
         val name = info.loadLabel(app.packageManager)
         val pkg = info.packageName
         when (item.itemId) {
@@ -235,6 +229,7 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
         menu.findItem(
             if (HailData.filterSystemApps) R.id.filter_system_apps else R.id.filter_user_apps
         ).isChecked = true
+        menu.findItem(R.id.filter_clone_apps).isChecked = HailData.filterCloneApps
         menu.findItem(R.id.filter_frozen_apps).isChecked = HailData.filterFrozenApps
         menu.findItem(R.id.filter_unfrozen_apps).isChecked = HailData.filterUnfrozenApps
     }
@@ -243,6 +238,13 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
         when (item.itemId) {
             R.id.action_multiuser -> {
                 MultiUserDialog(this).show()
+                return true
+            }
+            R.id.filter_clone_apps -> {
+                item.isChecked = !item.isChecked
+                HailData.changeAppsFilter(HailData.FILTER_CLONE_APPS, item.isChecked)
+                updateDisplayAppList()
+                updateAppList()
                 return true
             }
             R.id.sort_by_name -> changeAppsSort(HailData.SORT_NAME, item)
@@ -291,9 +293,9 @@ class AppsFragment : MainFragment(), AppsAdapter.OnItemClickListener, AppsAdapte
     private fun updateAppList() = model.updateAppList()
     private fun updateDisplayAppList() = model.updateDisplayAppList()
 
-    override fun onDestroy() {
-        appsAdapter.onDestroy()
-        super.onDestroy()
+    override fun onDestroyView() {
+        _binding?.recyclerView?.adapter = null
+        super.onDestroyView()
         _binding = null
     }
 }

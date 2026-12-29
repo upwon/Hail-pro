@@ -1,5 +1,6 @@
 package com.aistra.hail.utils
 
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
@@ -9,12 +10,19 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
 
 /** Read and change one explicitly selected Android user through Shizuku's shell identity. */
 object MultiUserManager {
-    data class User(val id: Int, val name: String)
+    data class User(val id: Int, val name: String) {
+        val isAppCloneSpace get() = name.trim().equals("MultiApp", ignoreCase = true)
+    }
+
+    fun hasPermission(): Boolean = runCatching {
+        Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
     data class PackageState(val packageName: String, val disabled: Boolean)
 
     private val userPattern = Regex("UserInfo\\{(\\d+):([^:}]*):[^}]*\\}")

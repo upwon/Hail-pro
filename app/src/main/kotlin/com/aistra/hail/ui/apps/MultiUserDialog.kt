@@ -1,6 +1,5 @@
 package com.aistra.hail.ui.apps
 
-import android.content.pm.PackageManager
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.ViewGroup
@@ -20,7 +19,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import rikka.shizuku.Shizuku
 
 /** A separate, explicitly user-scoped manager; it does not feed Hail's package-only automation. */
 class MultiUserDialog(private val fragment: Fragment) {
@@ -28,9 +26,7 @@ class MultiUserDialog(private val fragment: Fragment) {
 
     fun show() {
         val context = fragment.requireContext()
-        val ready = runCatching { Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }
-            .getOrDefault(false)
-        if (!ready) {
+        if (!MultiUserManager.hasPermission()) {
             MaterialAlertDialogBuilder(context).setMessage(R.string.multiuser_permission)
                 .setPositiveButton(android.R.string.ok, null).show()
             return
@@ -119,28 +115,35 @@ class MultiUserDialog(private val fragment: Fragment) {
         list.setOnItemClickListener { _, _, position, _ ->
             val row = visible.getOrNull(position) ?: return@setOnItemClickListener
             if (row.packageName == BuildConfig.APPLICATION_ID) return@setOnItemClickListener
-            val action = context.getString(if (row.disabled) R.string.multiuser_enable else R.string.multiuser_disable)
-            MaterialAlertDialogBuilder(context).setTitle(action)
-                .setMessage(context.getString(R.string.multiuser_confirm, row.name, row.packageName, user.id))
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    status.tag = "loading"
-                    status.setText(R.string.multiuser_loading)
-                    list.isEnabled = false
-                    fragment.lifecycleScope.launch {
-                        val result = withContext(Dispatchers.IO) {
-                            runCatching { MultiUserManager.setDisabled(user.id, row.packageName, !row.disabled) }
-                        }
-                        if (!fragment.isAdded || !dialog.isShowing) return@launch
-                        result.onSuccess { reload() }.onFailure {
-                            status.tag = null
-                            status.text = context.getString(R.string.multiuser_error, describeFailure(it))
-                            list.isEnabled = true
-                        }
-                    }
-                }.setNegativeButton(android.R.string.cancel, null).show()
+            confirmChange(user.id, row.packageName, row.name, row.disabled) {
+                if (dialog.isShowing) reload()
+            }
         }
         dialog.show()
         reload()
+    }
+
+    fun confirmChange(userId: Int, packageName: String, name: String, disabled: Boolean, refresh: () -> Unit) {
+        val context = fragment.requireContext()
+        val action = if (disabled) R.string.multiuser_enable else R.string.multiuser_disable
+        MaterialAlertDialogBuilder(context).setTitle(action)
+            .setMessage(context.getString(R.string.multiuser_confirm, name, packageName, userId))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val progress = MaterialAlertDialogBuilder(context)
+                    .setMessage(R.string.multiuser_loading).setCancelable(false).show()
+                fragment.viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { MultiUserManager.setDisabled(userId, packageName, !disabled) }
+                        }
+                        progress.dismiss()
+                        result.onFailure { error(it) }
+                        refresh()
+                    } finally {
+                        progress.dismiss()
+                    }
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     private fun describeFailure(failure: Throwable): String {

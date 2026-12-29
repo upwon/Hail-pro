@@ -26,10 +26,10 @@ jobs:
           apk=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
           test -n "$apk"
           release_id=$(gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
-            -f tag_name=multiuser-test-2 -f target_commitish="$GITHUB_SHA" \
+            -f tag_name=multiuser-test-3 -f target_commitish="$GITHUB_SHA" \
             -f name='Hail Pro 分身管理测试版' -f body="$(cat .github/multiuser-release-notes.md)" \
             -F draft=true -F prerelease=true --jq '.id')
           gh api --method POST "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets?name=Hail-Pro-multiuser-test.apk" \
             -H 'Content-Type: application/vnd.android.package-archive' --input "$apk" --silent
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
-            -f tag_name=multiuser-test-2 -f target_commitish="$GITHUB_SHA" -F draft=false --silent
+            -f tag_name=multiuser-test-3 -f target_commitish="$GITHUB_SHA" -F draft=false --silent

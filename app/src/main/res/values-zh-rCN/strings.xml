@@ -170,4 +170,6 @@
     <string name="multiuser_enable">启用应用</string>
     <string name="multiuser_confirm">%1$s\n%2$s\n\n仅操作用户 %3$d 下的应用。</string>
     <string name="multiuser_error">操作失败：%1$s</string>
+    <string name="filter_clone_apps">包含应用分身</string>
+    <string name="clone_app_description">分身 %1$d · %2$s</string>
 </resources>

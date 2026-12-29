@@ -10,17 +10,27 @@ import com.aistra.hail.app.AppManager
 import com.aistra.hail.app.HailData
 import com.aistra.hail.utils.*
 import kotlinx.coroutines.*
+import java.text.Collator
+
+data class AppsRow(
+    val packageName: String,
+    val info: ApplicationInfo?,
+    val name: String,
+    val cloneUser: MultiUserManager.User? = null,
+    val cloneDisabled: Boolean = false
+) {
+    val isSystemApp get() = cloneUser == null && info?.flags?.and(ApplicationInfo.FLAG_SYSTEM) == ApplicationInfo.FLAG_SYSTEM
+    val isFrozen get() = if (cloneUser == null) AppManager.isAppFrozen(packageName) else cloneDisabled
+}
 
 class AppsViewModel(application: Application) : AndroidViewModel(application) {
-    val apps = MutableLiveData<List<ApplicationInfo>>()
+    val apps = MutableLiveData<List<AppsRow>>()
     val isRefreshing = MutableLiveData(false)
     val query = MutableLiveData("")
-    val displayApps = MutableLiveData<List<ApplicationInfo>>()
+    val displayApps = MutableLiveData<List<AppsRow>>()
 
-    init {
-        updateAppList()
-    }
-
+    private var loadJob: Job? = null
+    private var filterJob: Job? = null
     private var refreshJob: Job? = null
     private var refreshStateJob: Job? = null
 
@@ -56,51 +66,65 @@ class AppsViewModel(application: Application) : AndroidViewModel(application) {
      * and has no filtering or sorting effect.
      * */
     fun updateAppList() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             postRefreshState(true)
-            apps.postValue(HPackages.getInstalledApplications())
-        }
-    }
-
-    /**
-     * The list that the user actually sees.
-     *
-     * This method is different from `updateAppList()` in that it filters and rearranges the data
-     * from `apps` and places it in `displayApps`.
-     * */
-    fun updateDisplayAppList() {
-        apps.value?.let {
-            viewModelScope.launch {
-                postRefreshState(true)
-                displayApps.postValue(filterList(it, query.value))
-                postRefreshState(false)
+            try {
+                val pm = getApplication<HailApp>().packageManager
+                val local = withContext(Dispatchers.IO) {
+                    HPackages.getInstalledApplications().map {
+                        AppsRow(it.packageName, it, it.loadLabel(pm).toString())
+                    }
+                }
+                apps.value = local
+                if (HailData.filterCloneApps && MultiUserManager.hasPermission()) {
+                    val clones = withContext(Dispatchers.IO) {
+                        val localByPackage = local.associateBy { it.packageName }
+                        val users = runCatching { MultiUserManager.listUsers() }
+                            .onFailure { HLog.e(it) }.getOrDefault(emptyList())
+                        users.filter { it.isAppCloneSpace }.flatMap { user ->
+                            ensureActive()
+                            runCatching { MultiUserManager.listApps(user.id) }
+                                .onFailure { HLog.e(it) }.getOrDefault(emptyList()).map { entry ->
+                                    val original = localByPackage[entry.packageName]
+                                    AppsRow(entry.packageName, original?.info, original?.name ?: entry.packageName,
+                                        user, entry.disabled)
+                                }
+                        }
+                    }
+                    if (clones.isNotEmpty()) apps.value = local + clones
+                }
+            } finally {
+                if (isActive) postRefreshState(false)
             }
         }
     }
 
-
-    private val ApplicationInfo.isSystemApp: Boolean
-        get() = flags and ApplicationInfo.FLAG_SYSTEM == ApplicationInfo.FLAG_SYSTEM
-    private val ApplicationInfo.isAppFrozen get() = AppManager.isAppFrozen(packageName)
+    fun updateDisplayAppList() {
+        val entries = apps.value ?: return
+        val search = query.value
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch {
+            displayApps.value = filterList(entries, search)
+        }
+    }
 
     private suspend fun filterList(
-        appList: List<ApplicationInfo>,
+        appList: List<AppsRow>,
         query: String?
-    ): List<ApplicationInfo> {
-        val pm = getApplication<HailApp>().packageManager
+    ): List<AppsRow> {
         return withContext(Dispatchers.Default) {
             return@withContext appList.filter {
-                ((HailData.filterUserApps && !it.isSystemApp)
-                        || (HailData.filterSystemApps && it.isSystemApp))
-
-                        && ((HailData.filterFrozenApps && it.isAppFrozen)
-                        || (HailData.filterUnfrozenApps && !it.isAppFrozen))
+                val matchesType = if (it.isSystemApp) HailData.filterSystemApps else HailData.filterUserApps
+                val matchesState = if (it.isFrozen) HailData.filterFrozenApps else HailData.filterUnfrozenApps
+                (it.cloneUser == null || HailData.filterCloneApps)
+                        && matchesType && matchesState
                         // Search apps
                         && ((HailData.nineKeySearch
-                        && (NineKeySearch.search(query, it.packageName, it.loadLabel(pm).toString())))
+                        && (NineKeySearch.search(query, it.packageName, it.name)))
                         || FuzzySearch.search(it.packageName, query)
-                        || FuzzySearch.search(it.loadLabel(pm).toString(), query)
-                        || PinyinSearch.searchPinyinAll(it.loadLabel(pm).toString(), query))
+                        || FuzzySearch.search(it.name, query)
+                        || PinyinSearch.searchPinyinAll(it.name, query))
             }.run {
                 when (HailData.sortBy) {
                     HailData.SORT_INSTALL -> sortedBy {
@@ -112,7 +136,14 @@ class AppsViewModel(application: Application) : AndroidViewModel(application) {
                         HPackages.getUnhiddenPackageInfoOrNull(it.packageName)?.lastUpdateTime ?: 0
                     }
 
-                    else -> sortedWith(NameComparator)
+                    else -> {
+                        val collator = Collator.getInstance()
+                        sortedWith { a, b ->
+                            val byName = collator.compare(a.name, b.name)
+                            if (byName != 0) byName else
+                                (a.cloneUser?.id ?: -1).compareTo(b.cloneUser?.id ?: -1)
+                        }
+                    }
                 }
             }
         }

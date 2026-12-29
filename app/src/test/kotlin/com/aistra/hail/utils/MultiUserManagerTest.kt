@@ -5,6 +5,15 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MultiUserManagerTest {
+    @Test fun includesColorOsAppClonesButKeepsSystemCloneSeparate() {
+        val output = "UserInfo{0:Owner:4c13}\nUserInfo{13:system_clone:30}\n" +
+            (996..999).joinToString("\n") { "UserInfo{$it:MultiApp:30}" }
+
+        val appsPageUsers = MultiUserManager.parseUsers(output, 0).filter { it.isAppCloneSpace }
+
+        assertEquals(listOf(996, 997, 998, 999), appsPageUsers.map { it.id })
+    }
+
     @Test fun parsesOtherUsersWithoutAssumingCloneId() {
         val users = MultiUserManager.parseUsers("""
             Users:

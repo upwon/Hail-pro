@@ -27,6 +27,10 @@
                         android:id="@+id/filter_system_apps"
                         android:title="@string/filter_system_apps"/>
             </group>
+            <item
+                    android:id="@+id/filter_clone_apps"
+                    android:checkable="true"
+                    android:title="@string/filter_clone_apps"/>
             <group
                     android:id="@+id/group_filter_frozen"
                     android:checkableBehavior="all">

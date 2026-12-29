@@ -172,4 +172,6 @@
     <string name="multiuser_enable">Enable app</string>
     <string name="multiuser_confirm">%1$s\n%2$s\n\nOnly user %3$d will be targeted.</string>
     <string name="multiuser_error">Operation failed: %1$s</string>
+    <string name="filter_clone_apps">Include cloned apps</string>
+    <string name="clone_app_description">Clone %1$d · %2$s</string>
 </resources>

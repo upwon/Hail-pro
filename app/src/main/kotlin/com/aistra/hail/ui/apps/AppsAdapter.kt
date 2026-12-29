@@ -4,10 +4,11 @@ import android.content.pm.ApplicationInfo
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.CompoundButton
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.aistra.hail.app.AppManager
+import com.aistra.hail.R
 import com.aistra.hail.app.HailData
 import com.aistra.hail.databinding.ItemAppsBinding
 import com.aistra.hail.utils.AppIconCache
@@ -15,22 +16,23 @@ import com.aistra.hail.utils.HPackages
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Job
 
-class AppsAdapter : ListAdapter<ApplicationInfo, AppsAdapter.ViewHolder>(DIFF) {
+class AppsAdapter : ListAdapter<AppsRow, AppsAdapter.ViewHolder>(DIFF) {
 
     companion object {
-        val DIFF = object : DiffUtil.ItemCallback<ApplicationInfo>() {
+        val DIFF = object : DiffUtil.ItemCallback<AppsRow>() {
             override fun areItemsTheSame(
-                oldItem: ApplicationInfo, newItem: ApplicationInfo
-            ): Boolean = oldItem.packageName == newItem.packageName
+                oldItem: AppsRow, newItem: AppsRow
+            ): Boolean = oldItem.packageName == newItem.packageName && oldItem.cloneUser?.id == newItem.cloneUser?.id
 
-            override fun areContentsTheSame(oldItem: ApplicationInfo, newItem: ApplicationInfo): Boolean =
-                oldItem.flags and ApplicationInfo.FLAG_INSTALLED == newItem.flags and ApplicationInfo.FLAG_INSTALLED
+            override fun areContentsTheSame(oldItem: AppsRow, newItem: AppsRow): Boolean =
+                oldItem.name == newItem.name && oldItem.cloneDisabled == newItem.cloneDisabled &&
+                    oldItem.info?.flags?.and(ApplicationInfo.FLAG_INSTALLED) ==
+                    newItem.info?.flags?.and(ApplicationInfo.FLAG_INSTALLED)
         }
     }
 
     lateinit var onItemClickListener: OnItemClickListener
     lateinit var onItemCheckedChangeListener: OnItemCheckedChangeListener
-    private var loadIconJob: Job? = null
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder = ViewHolder(
         ItemAppsBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -41,13 +43,16 @@ class AppsAdapter : ListAdapter<ApplicationInfo, AppsAdapter.ViewHolder>(DIFF) {
         holder.bindInfo(info)
     }
 
-    fun onDestroy() {
-        if (loadIconJob?.isActive == true) loadIconJob?.cancel()
+    override fun onViewRecycled(holder: ViewHolder) {
+        holder.cancelIconLoad()
+        super.onViewRecycled(holder)
     }
 
     inner class ViewHolder(private val binding: ItemAppsBinding) : RecyclerView.ViewHolder(binding.root) {
-        lateinit var info: ApplicationInfo
-        private val pkg get() = info.packageName
+        lateinit var row: AppsRow
+            private set
+        private var loadIconJob: Job? = null
+        private val pkg get() = row.packageName
 
         /**
          * Flag that view data is being updated to avoid triggering the event.
@@ -56,29 +61,40 @@ class AppsAdapter : ListAdapter<ApplicationInfo, AppsAdapter.ViewHolder>(DIFF) {
 
         init {
             binding.root.apply {
-                setOnClickListener { onItemClickListener.onItemClick(binding.appStar) }
+                setOnClickListener { onItemClickListener.onItemClick(row) }
                 isLongClickable = true
             }
             binding.appStar.setOnCheckedChangeListener { button, isChecked ->
-                if (!updating) onItemCheckedChangeListener.onItemCheckedChange(button, isChecked, pkg)
+                if (!updating && row.cloneUser == null) onItemCheckedChangeListener.onItemCheckedChange(button, isChecked, pkg)
             }
         }
 
-        fun bindInfo(info: ApplicationInfo) {
+        fun cancelIconLoad() {
+            loadIconJob?.cancel()
+        }
+
+        fun bindInfo(row: AppsRow) {
+            cancelIconLoad()
             updating = true
-            this.info = info
-            val frozen = AppManager.isAppFrozen(pkg)
+            this.row = row
+            val frozen = row.isFrozen
+            val clone = row.cloneUser
+            binding.root.isLongClickable = clone == null
 
             binding.appIcon.apply {
-                loadIconJob = AppIconCache.loadIconBitmapAsync(
-                    context, info, HPackages.myUserId, this, HailData.grayscaleIcon && frozen
-                )
+                setImageResource(android.R.drawable.sym_def_app_icon)
+                colorFilter = null
+                row.info?.let {
+                    loadIconJob = AppIconCache.loadIconBitmapAsync(
+                        context, it, HPackages.myUserId, this, HailData.grayscaleIcon && frozen
+                    )
+                }
             }
             binding.appName.apply {
-                val name = info.loadLabel(context.packageManager)
+                val name = row.name
                 text = if (!HailData.grayscaleIcon && frozen) "❄️$name" else name
                 isEnabled = !HailData.grayscaleIcon || !frozen
-                if (HPackages.isAppUninstalled(pkg)) setTextColor(
+                if (clone == null && HPackages.isAppUninstalled(pkg)) setTextColor(
                     MaterialColors.getColor(
                         this, androidx.appcompat.R.attr.colorError
                     )
@@ -86,16 +102,18 @@ class AppsAdapter : ListAdapter<ApplicationInfo, AppsAdapter.ViewHolder>(DIFF) {
                 else setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
             }
             binding.appDesc.apply {
-                text = pkg
+                text = if (clone == null) pkg else
+                    context.getString(R.string.clone_app_description, clone.id, pkg)
                 isEnabled = !HailData.grayscaleIcon || !frozen
             }
-            binding.appStar.isChecked = HailData.isChecked(pkg)
+            binding.appStar.isVisible = clone == null
+            binding.appStar.isChecked = clone == null && HailData.isChecked(pkg)
             updating = false
         }
     }
 
     interface OnItemClickListener {
-        fun onItemClick(buttonView: CompoundButton)
+        fun onItemClick(row: AppsRow)
     }
 
     interface OnItemCheckedChangeListener {
