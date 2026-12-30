@@ -21,7 +21,7 @@ android {
         applicationId = "com.upwon.hailpro"
         minSdk = 23
         targetSdk = 36
-        versionCode = 36
+        versionCode = 37
         versionName = "1.11.0"
     }
 
