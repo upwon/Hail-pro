@@ -3,10 +3,10 @@ name: Build signed Hail Pro release
 on:
   push:
     branches:
-      - feature/shizuku-multiuser
+      - verify/fixed-signing
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -38,20 +38,14 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > "$keystore"
           apk=$(find app/build/outputs/apk/release -name '*.apk' -print -quit)
           test -n "$apk"
-          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          if [[ ! -x "$apksigner" ]]; then sdkmanager "build-tools;36.0.0"; fi
           test -x "$apksigner"
           "$apksigner" sign --ks "$keystore" --ks-key-alias "$KEYSTORE_ALIAS" \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_ALIAS_PASSWORD \
             --out Hail-Pro-release.apk "$apk"
-          actual=$("$apksigner" verify --print-certs Hail-Pro-release.apk |
+          actual=$("$apksigner" verify --verbose --print-certs Hail-Pro-release.apk |
             awk -F ': ' '/^Signer #1 certificate SHA-256 digest:/ {print tolower($2)}')
           test "$actual" = '35b8380d38a8f0a51f4b4821845c593fbe29615cb53afa1675735312db254591' ||
             { echo '::error::Release certificate does not match tingshu-compose'; exit 1; }
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="multiuser-release-${GITHUB_SHA:0:7}"
-          gh release create "$tag" Hail-Pro-release.apk \
-            --target "$GITHUB_SHA" --title 'Hail Pro 分身管理 Release' \
-            --notes-file .github/multiuser-release-notes.md --prerelease
+          echo "Verified release signing certificate: $actual"
